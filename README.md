@@ -23,6 +23,7 @@ foundation for accounting, payments, and commerce operations
   - Bills
   - Preferences
   - Credit Memos
+  - Recurring Transactions
 - **Entity Management:** Full CRUD operations with class-based entity methods:
   - Create, update, and save entities
   - Send entities via email (Invoice, Estimate, CreditMemo)
@@ -63,21 +64,23 @@ const authProvider = new AuthProvider('YOUR_CLIENT_ID', 'YOUR_CLIENT_SECRET', 'Y
 
 ```typescript
 const authUrl = authProvider.generateAuthUrl();
-// Redirect user to authUrl.toString()
+const expectedState = authUrl.searchParams.get('state');
+// Store expectedState in the user session, then redirect to authUrl.toString()
 ```
 
 ### 3. Handle the Callback
 
-```typescript
-import type { UserAuthResponse } from 'quickbooks-api';
+Compare the returned `state` with the value stored before the redirect. This stops another site from binding its QuickBooks company to your
+user.
 
-async function handleCallback(query: UserAuthResponse) {
-  try {
-    const token = await authProvider.exchangeCode(query.code, query.realmId);
-    console.log('Access Token:', token.accessToken);
-  } catch (error) {
-    console.error('Authentication failed:', error);
-  }
+```typescript
+import { AuthProvider, type UserAuthResponse } from 'quickbooks-api';
+
+async function handleCallback(query: UserAuthResponse, expectedState: string) {
+  if (!query.state || !AuthProvider.secretsMatch(expectedState, query.state))
+    throw new Error('OAuth state did not match the authorization request');
+
+  await authProvider.exchangeCode(query.code, query.realmId, { state: query.state });
 }
 ```
 
@@ -122,8 +125,8 @@ When you exchange the authorization code, the SDK automatically:
 - Stores everything in the token for easy access
 
 ```typescript
-// Exchange code - SSO is handled automatically!
-const token = await authProvider.exchangeCode(code, realmId);
+// Pass the state from the redirect, and the nonce you stored when SSO is enabled.
+const token = await authProvider.exchangeCode(code, realmId, { state, nonce });
 
 // Access user profile
 if (authProvider.isSsoEnabled()) {
@@ -194,8 +197,8 @@ while (hasNextPage) {
   // Add the Invoices to the List
   paginatedInvoices.push(...searchResponse.results);
 
-  // Check if there is a next page
-  hasNextPage = searchResponse.hasNextPage;
+  // hasNextPage is optional, so continue only when it is true
+  hasNextPage = searchResponse.hasNextPage === true;
 
   // Log the Intuit Transaction ID for tracking
   console.log('Transaction ID:', searchResponse.intuitTID);
@@ -252,7 +255,7 @@ The `QuickbooksError` includes the following properties:
 
 - `message: string` - Human-readable error message
 - `details.statusCode: number` - HTTP status code from the API response
-- `details.intuitError: Array<{message: string, detail: string, code: string}>` - Array of Intuit API error objects
+- `details.intuitError: Array<{message: string, detail: string, code: number}>` - Array of Intuit API error objects
 - `details.intuitTID: string` - Intuit transaction ID for support tracking
 
 ### Example: Handling API Errors
@@ -333,10 +336,12 @@ if (invoice) {
   console.log('Transaction ID:', intuitTID);
 }
 
-// For Company Info
+// For Company Info. companyInfo is undefined when QuickBooks returns no record.
 const { companyInfo, intuitTID } = await apiClient.companyInfo.getCompanyInfo();
-console.log('Company Name:', companyInfo.CompanyName);
-console.log('Transaction ID:', intuitTID);
+if (companyInfo) {
+  console.log('Company Name:', companyInfo.CompanyName);
+  console.log('Transaction ID:', intuitTID);
+}
 ```
 
 **Affected Methods:**
@@ -348,6 +353,7 @@ console.log('Transaction ID:', intuitTID);
 - `getEstimateById()`
 - `getInvoiceById()`
 - `getPaymentById()`
+- `getRecurringTransactionById()`
 - `getCompanyInfo()`
 - `rawCompanyInfoQuery()`
 
@@ -573,6 +579,7 @@ The `ApiClient` provides access to the following APIs:
 - `apiClient.creditMemos`: Credit Memos API
 - `apiClient.companyInfo`: Company Info API
 - `apiClient.bills`: Bills API
+- `apiClient.recurringTransactions`: Recurring Transactions API
 
 Refer to the individual API documentation for available methods and options.
 

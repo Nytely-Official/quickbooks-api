@@ -1,3 +1,4 @@
+import { assignOwnProperties } from '../../common/safe-assign';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import { PhysicalAddress, EmailAddress, ModificationMetadata, QuickbooksError } from '../types';
@@ -181,7 +182,7 @@ export class CompanyInfo {
 
 		// Initialize all properties from the data
 		if (companyInfoData) {
-			Object.assign(this, companyInfoData);
+			assignOwnProperties(this, companyInfoData);
 		}
 	}
 
@@ -205,6 +206,6 @@ export class CompanyInfo {
 		if (!result.companyInfo) throw new QuickbooksError('CompanyInfo not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, result.companyInfo);
+		assignOwnProperties(this, result.companyInfo);
 	}
 }

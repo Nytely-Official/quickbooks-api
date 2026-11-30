@@ -1,5 +1,5 @@
 // Imports
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { CompanyInfoOptions } from '../../../../types/interfaces/options';
 import { CompanyInfo } from '../../../../types/types';
 import { CompanyInfoAPI } from '../company-info-api';
@@ -33,7 +33,7 @@ export async function getCompanyInfo(
 	if (!companyInfoData) return { companyInfo: undefined, intuitTID };
 
 	// Convert the CompanyInfo to a Class
-	const companyInfo = plainToClass(CompanyInfo, companyInfoData);
+	const companyInfo = toInstance(CompanyInfo, companyInfoData);
 
 	// Check if the conversion was successful
 	if (!companyInfo) return { companyInfo: undefined, intuitTID };

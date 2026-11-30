@@ -410,5 +410,112 @@ describe('AuthProvider', () => {
 			// Deserialize the Token
 			expect(authProvider.deserializeToken(tampered, TEST_CONFIG.secretKey)).rejects.toThrow('Invalid serialized token');
 		});
+
+		it('should read a token written with the previous encryption parameters', async () => {
+			authProvider.setToken(mockTokenData);
+
+			const legacyHeader = Buffer.from('QBOAUTHTOKEN').toString('base64');
+			const initializationVector = crypto.getRandomValues(new Uint8Array(16));
+			const salt = crypto.getRandomValues(new Uint8Array(16));
+			const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(TEST_CONFIG.secretKey), 'PBKDF2', false, [
+				'deriveKey',
+			]);
+			const cryptoKey = await crypto.subtle.deriveKey(
+				{ name: 'PBKDF2', salt, iterations: 100_000, hash: 'SHA-256' },
+				keyMaterial,
+				{ name: 'AES-GCM', length: 256 },
+				false,
+				['encrypt'],
+			);
+			const encrypted = await crypto.subtle.encrypt(
+				{ name: 'AES-GCM', iv: initializationVector, tagLength: 128 },
+				cryptoKey,
+				new TextEncoder().encode(JSON.stringify(mockTokenData)),
+			);
+			const combined = Buffer.from(new Uint8Array([...initializationVector, ...salt, ...new Uint8Array(encrypted)])).toString('base64');
+
+			authProvider.setToken(null);
+			await authProvider.deserializeToken(`${legacyHeader}:${combined}`, TEST_CONFIG.secretKey);
+
+			const token = await authProvider.getToken();
+
+			expect(token.accessToken).toBe(mockTokenData.accessToken);
+			expect(token.refreshToken).toBe(mockTokenData.refreshToken);
+		});
+	});
+
+	describe('oauth state', () => {
+		it('should reject a callback that omits the state from generateAuthUrl', async () => {
+			authProvider.generateAuthUrl();
+
+			await expect(authProvider.exchangeCode('test_code', 'test_realm')).rejects.toThrow(
+				'OAuth state does not match the authorization request',
+			);
+		});
+
+		it('should reject a callback state that does not match', async () => {
+			const authorizationUrl = authProvider.generateAuthUrl();
+			const state = authorizationUrl.searchParams.get('state') ?? '';
+
+			expect(state.length > 0).toBe(true);
+			await expect(authProvider.exchangeCode('test_code', 'test_realm', { state: `${state}-tampered` })).rejects.toThrow(
+				'OAuth state does not match the authorization request',
+			);
+		});
+
+		it('should exchange a code when the callback state matches', async () => {
+			global.fetch = mockFetch(JSON.stringify(mockAuthResponseData.old));
+
+			const authorizationUrl = authProvider.generateAuthUrl();
+			const state = authorizationUrl.searchParams.get('state') ?? '';
+			const token = await authProvider.exchangeCode('test_code', 'test_realm', { state });
+
+			expect(token.accessToken).toBe(mockAuthResponseData.old.access_token);
+		});
+
+		it('should accept an ID token that omits nonce', async () => {
+			const isValid = await authProvider.validateIdToken(
+				{
+					raw: 'raw-id-token',
+					claims: {
+						iss: 'https://oauth.platform.intuit.com/op/v1',
+						sub: 'user',
+						aud: TEST_CONFIG.clientId,
+						exp: 1,
+						iat: 1,
+						email: 'user@example.com',
+						email_verified: true,
+					},
+				},
+				'nonce-sent-in-the-authorization-request',
+			);
+
+			expect(isValid).toBe(true);
+		});
+
+		it('should reject an ID token nonce that does not match the authorization request', async () => {
+			await expect(
+				authProvider.validateIdToken(
+					{
+						raw: 'raw-id-token',
+						claims: {
+							iss: 'https://oauth.platform.intuit.com/op/v1',
+							sub: 'user',
+							aud: TEST_CONFIG.clientId,
+							exp: 1,
+							iat: 1,
+							nonce: 'different-nonce',
+						},
+					},
+					'nonce-sent-in-the-authorization-request',
+				),
+			).rejects.toThrow('ID token nonce does not match');
+		});
+
+		it('should reject a realm id that can change the request path', async () => {
+			global.fetch = mockFetch(JSON.stringify(mockAuthResponseData.old));
+
+			await expect(authProvider.exchangeCode('test_code', '../company')).rejects.toThrow('Realm id is not safe to use in a request path');
+		});
 	});
 });

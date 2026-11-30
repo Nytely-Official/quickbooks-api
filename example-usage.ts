@@ -1,98 +1,223 @@
 // Imports
 import express, { type Request, type Response } from 'express';
-import { AuthProvider, Environment, ApiClient, AuthScopes, EstimateStatus, Invoice, InvoiceOptions, InvoiceStatus } from './src/app';
+import { AuthProvider, Environment, ApiClient, AuthScopes, Invoice, InvoiceOptions, InvoiceStatus } from './src/app';
+
+// Constants
+const MAIN_OAUTH_FLOW = 'qb_oauth';
+const TEST_OAUTH_FLOW = 'qb_test_oauth';
+const OAUTH_COOKIE_MAX_AGE_SECONDS = 600;
+const SANDBOX_SCOPES = [
+	AuthScopes.Payment,
+	AuthScopes.Accounting,
+	AuthScopes.OpenId,
+	AuthScopes.Profile,
+	AuthScopes.Email,
+	AuthScopes.Phone,
+	AuthScopes.Address,
+];
+
+/**
+ * Stores an OAuth value in an HttpOnly cookie for the callback request.
+ * @param response - The redirect response
+ * @param name - The cookie name
+ * @param value - The cookie value
+ */
+function appendOAuthCookie(response: Response, name: string, value: string): void {
+	response.append(
+		'Set-Cookie',
+		`${name}=${encodeURIComponent(value)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${OAUTH_COOKIE_MAX_AGE_SECONDS}`,
+	);
+}
+
+/**
+ * Builds the cookie name for one login flow.
+ * @param flowName - The flow prefix
+ * @param cookieKind - Whether the cookie stores state or nonce
+ * @returns The cookie name
+ */
+function oauthCookieName(flowName: string, cookieKind: 'state' | 'nonce'): string {
+	return `${flowName}_${cookieKind}`;
+}
+
+/**
+ * Expires an OAuth cookie.
+ * @param response - The callback response
+ * @param name - The cookie name
+ */
+function clearOAuthCookie(response: Response, name: string): void {
+	response.append('Set-Cookie', `${name}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+}
+
+/**
+ * Reads one cookie from the request header.
+ * @param request - The incoming request
+ * @param name - The cookie name
+ * @returns The decoded cookie value
+ */
+function readCookie(request: Request, name: string): string | undefined {
+	// Get the cookie header
+	const cookieHeader = request.headers.cookie;
+
+	// Check if the cookie header is not provided and return undefined
+	if (!cookieHeader) return undefined;
+
+	// Split the cookie header into parts
+	for (const part of cookieHeader.split(';')) {
+		// Get the separator index
+		const separatorIndex = part.indexOf('=');
+
+		// Check if the separator index is -1 and continue
+		if (separatorIndex === -1) continue;
+
+		// Get the key
+		const key = part.slice(0, separatorIndex).trim();
+
+		// Check if the key is not the name and continue
+		if (key !== name) continue;
+
+		// Return the decoded cookie value
+		return decodeURIComponent(part.slice(separatorIndex + 1).trim());
+	}
+
+	// Return undefined
+	return undefined;
+}
+
+/**
+ * Reads a single query-string value.
+ * @param value - The Express query value
+ * @returns The first string value
+ */
+function queryValue(value: unknown): string | undefined {
+	// Check if the value is a string and the length is greater than 0 and return the value
+	if (typeof value === 'string' && value.length > 0) return value;
+
+	// Check if the value is an array and the first element is a string and the length is greater than 0 and return the first element
+	if (Array.isArray(value) && typeof value[0] === 'string' && value[0].length > 0) return value[0];
+
+	// Return undefined
+	return undefined;
+}
+
+/**
+ * Checks the OAuth callback state against the cookie set before the redirect.
+ * @param request - The callback request
+ * @param response - The callback response
+ * @returns The checked callback values, or undefined when the response was already sent
+ */
+function readCheckedCallback(
+	request: Request,
+	response: Response,
+	flowName: string,
+): { code: string; realmId: string; state: string; nonce?: string } | undefined {
+	// Get the code, realmId, state, and expected state
+	const code = queryValue(request.query.code);
+	const realmId = queryValue(request.query.realmId);
+	const state = queryValue(request.query.state);
+	const expectedState = readCookie(request, oauthCookieName(flowName, 'state'));
+
+	// Check if the code, realmId, state, or expected state is not provided or the secrets do not match and return undefined
+	if (!code || !realmId || !state || !expectedState || !AuthProvider.secretsMatch(expectedState, state)) {
+		// Send a 400 error and return undefined
+		response.status(400).send('Invalid authorization callback');
+
+		// Return undefined
+		return undefined;
+	}
+
+	// Get the nonce
+	const nonce = readCookie(request, oauthCookieName(flowName, 'nonce'));
+
+	// Clear the state and nonce cookies
+	clearOAuthCookie(response, oauthCookieName(flowName, 'state'));
+	clearOAuthCookie(response, oauthCookieName(flowName, 'nonce'));
+
+	// Return the code, realmId, state, and nonce
+	return { code, realmId, state, nonce };
+}
+
+/**
+ * Remembers the state and nonce from an authorization URL, then redirects the browser.
+ * @param response - The response that starts the redirect
+ * @param authUrl - The Intuit authorization URL
+ */
+function redirectToAuthorization(response: Response, authUrl: URL, flowName: string): void {
+	// Get the state and nonce from the authorization URL
+	const state = authUrl.searchParams.get('state');
+	const nonce = authUrl.searchParams.get('nonce');
+
+	// Check if the state is not provided and send a 500 error and return
+	if (!state) {
+		response.status(500).send('Authorization state was not created');
+		return;
+	}
+
+	// Append the state cookie
+	appendOAuthCookie(response, oauthCookieName(flowName, 'state'), state);
+
+	// Append the nonce cookie if provided
+	if (nonce) appendOAuthCookie(response, oauthCookieName(flowName, 'nonce'), nonce);
+
+	// Redirect to the authorization URL
+	response.redirect(authUrl.toString());
+}
+
+/**
+ * Creates an AuthProvider for the sandbox example.
+ * @param redirectUri - The redirect URI registered with Intuit
+ * @returns The provider that must also complete the code exchange
+ */
+function createAuthProvider(redirectUri: string): AuthProvider {
+	return new AuthProvider(
+		process.env.QB_CLIENT_ID!,
+		process.env.QB_CLIENT_SECRET!,
+		redirectUri,
+		SANDBOX_SCOPES,
+		undefined,
+		Environment.Sandbox,
+	);
+}
 
 // Initialize the Express App
 const app = express();
 const port = process.env.PORT || 3000;
 
-// Initialize AuthProvider
-const authProvider = new AuthProvider(
-	process.env.QB_CLIENT_ID!,
-	process.env.QB_CLIENT_SECRET!,
-	process.env.REDIRECT_URI!,
-	[
-		AuthScopes.Payment,
-		AuthScopes.Accounting,
-		AuthScopes.OpenId,
-		AuthScopes.Profile,
-		AuthScopes.Email,
-		AuthScopes.Phone,
-		AuthScopes.Address,
-	], // Scopes
-	null,
-	Environment.Sandbox,
-);
+// The same provider must create the authorization URL and exchange the code, so the saved state and nonce can be checked.
+const authProvider = createAuthProvider(process.env.REDIRECT_URI!);
+let testAuthProvider: AuthProvider | undefined;
 
 // Auth endpoint to initiate OAuth flow
 app.get('/test-token', (_req: Request, res: Response) => {
-	// Initialize AuthProvider
-	const testAuthProvider = new AuthProvider(
-		process.env.QB_CLIENT_ID!,
-		process.env.QB_CLIENT_SECRET!,
-		'http://localhost:3000/generate-test-token',
-		[
-			AuthScopes.Payment,
-			AuthScopes.Accounting,
-			AuthScopes.OpenId,
-			AuthScopes.Profile,
-			AuthScopes.Email,
-			AuthScopes.Phone,
-			AuthScopes.Address,
-		], // Scopes
-		null,
-		Environment.Sandbox,
-	);
+	// Create the test authentication provider
+	testAuthProvider = createAuthProvider('http://localhost:3000/generate-test-token');
 
-	// Generate the Auth URL
-	const authUrl = testAuthProvider.generateAuthUrl();
-
-	// Redirect to the Auth URL
-	res.redirect(authUrl.toString());
+	// Redirect to the authorization URL
+	redirectToAuthorization(res, testAuthProvider.generateAuthUrl(), TEST_OAUTH_FLOW);
 });
 
 // Auth endpoint to initiate OAuth flow
 app.get('/auth', (_req: Request, res: Response) => {
-	// Generate the Auth URL
-	const authUrl = authProvider.generateAuthUrl();
-
-	// Redirect to the Auth URL
-	res.redirect(authUrl.toString());
+	redirectToAuthorization(res, authProvider.generateAuthUrl(), MAIN_OAUTH_FLOW);
 });
 
 // Callback endpoint for OAuth response
 app.get('/auth-code', async (req: Request, res: Response) => {
 	try {
-		// Get the Code and Realm ID from the Request
-		const { code, realmId } = req.query;
+		// Read the checked callback
+		const callback = readCheckedCallback(req, res, MAIN_OAUTH_FLOW);
 
-		// Check if the Code and Realm ID are present
-		if (!code || !realmId) {
-			res.status(400).send('Missing code or realmId in callback');
-			return;
-		}
+		// Check if the callback is not provided and return
+		if (!callback) return;
 
-		// Exchange authorization code for tokens
-		// When using SSO (OpenID Connect), the ID token and user profile are automatically handled
-		await authProvider.exchangeCode(code as string, realmId as string);
+		// Exchange authorization code for tokens.
+		// state and nonce must match the authorization URL created by this same provider.
+		await authProvider.exchangeCode(callback.code, callback.realmId, { state: callback.state, nonce: callback.nonce });
 
 		// Log the progress
 		console.log('Exchanged code for tokens');
 
 		// Example: Get user profile if SSO is enabled
-		if (authProvider.isSsoEnabled()) {
-			// Get the user profile
-			const userProfile = await authProvider.getCurrentUserProfile();
-
-			// Log the user profile
-			console.log('User profile:', userProfile);
-
-			// Access ID token if available
-			const token = await authProvider.getToken();
-
-			// Log the ID token claims
-			if (token.idToken) console.log('ID Token claims:', token.idToken.claims);
-		}
+		if (authProvider.isSsoEnabled()) await authProvider.getCurrentUserProfile();
 
 		// Refresh the Token
 		await authProvider.refresh();
@@ -104,7 +229,7 @@ app.get('/auth-code', async (req: Request, res: Response) => {
 		const apiClient = new ApiClient(authProvider, Environment.Sandbox);
 
 		// Find a Customer by ID
-		const foundCustomer = await apiClient.customers.getCustomerById('1');
+		const { customer: foundCustomer } = await apiClient.customers.getCustomerById('1');
 
 		// Check if the customer was found
 		if (!foundCustomer) {
@@ -164,7 +289,7 @@ app.get('/auth-code', async (req: Request, res: Response) => {
 		}
 
 		// Example: Get invoice by ID
-		const foundInvoice = await apiClient.invoices.getInvoiceById(firstInvoice.Id);
+		const { invoice: foundInvoice } = await apiClient.invoices.getInvoiceById(firstInvoice.Id);
 
 		// Log the progress
 		console.log('Got found invoice');
@@ -207,7 +332,7 @@ app.get('/auth-code', async (req: Request, res: Response) => {
 			paginatedInvoices.push(...searchResponse.results);
 
 			// Check if there is a next page
-			hasNextPage = searchResponse.hasNextPage;
+			hasNextPage = searchResponse.hasNextPage === true;
 
 			// Log the progress
 			console.log(`Got paginated invoices [${page}]`);
@@ -238,7 +363,14 @@ app.get('/auth-code', async (req: Request, res: Response) => {
 		console.log('Got updated estimates');
 
 		// Example: Get estimate by ID
-		const foundEstimate = await apiClient.estimates.getEstimateById(estimates.results[0].Id);
+		const firstEstimate = estimates.results[0];
+
+		if (!firstEstimate?.Id) {
+			res.status(400).send('No estimates found');
+			return;
+		}
+
+		const { estimate: foundEstimate } = await apiClient.estimates.getEstimateById(firstEstimate.Id);
 
 		// Log the progress
 		console.log('Got found estimate');
@@ -256,7 +388,7 @@ app.get('/auth-code', async (req: Request, res: Response) => {
 		console.log('Deserialized token');
 
 		// Example: Get the Token
-		const deserialized = await authProvider.getToken();
+		await authProvider.getToken();
 
 		// Log the progress
 		console.log('Got token');
@@ -283,8 +415,6 @@ app.get('/auth-code', async (req: Request, res: Response) => {
 			updatedEstimates,
 			foundEstimate,
 			revoked,
-			serialized,
-			deserialized,
 		});
 	} catch (error) {
 		// Log the Error
@@ -297,48 +427,29 @@ app.get('/auth-code', async (req: Request, res: Response) => {
 
 // Callback endpoint for OAuth response
 app.get('/generate-test-token', async (req: Request, res: Response): Promise<void> => {
-	// Initialize AuthProvider
-	const testAuthProvider = new AuthProvider(
-		process.env.QB_CLIENT_ID!,
-		process.env.QB_CLIENT_SECRET!,
-		'http://localhost:3000/generate-test-token',
-		[
-			AuthScopes.Payment,
-			AuthScopes.Accounting,
-			AuthScopes.OpenId,
-			AuthScopes.Profile,
-			AuthScopes.Email,
-			AuthScopes.Phone,
-			AuthScopes.Address,
-		], // Scopes
-		null,
-		Environment.Sandbox,
-	);
+	// Check if the test authentication provider is not provided and send a 400 error and return
+	if (!testAuthProvider) {
+		res.status(400).send('Start the test login at /test-token');
+		return;
+	}
 
 	try {
-		// Get the Code and Realm ID from the Request
-		const { code, realmId } = req.query;
+		// Read the checked callback
+		const callback = readCheckedCallback(req, res, TEST_OAUTH_FLOW);
 
-		// Check if the Code and Realm ID are present
-		if (!code || !realmId) {
-			res.status(400).send('Missing code or realmId in callback');
-			return;
-		}
+		// Check if the callback is not provided and return
+		if (!callback) return;
 
-		// Exchange authorization code for tokens
-		await testAuthProvider.exchangeCode(code as string, realmId as string);
+		// Exchange authorization code for tokens on the provider that created this login.
+		await testAuthProvider.exchangeCode(callback.code, callback.realmId, { state: callback.state, nonce: callback.nonce });
 
 		// Refresh the Token
 		await testAuthProvider.refresh();
 
-		// Example: Serialize the Token
+		// Example: Serialize the Token. The raw access and refresh tokens stay on the server.
 		const serialized = await testAuthProvider.serializeToken(process.env.SECRET_KEY!);
 
-		// Example: Deserialize the Token
-		const deserialized = await testAuthProvider.getToken();
-
-		// Return the Data
-		res.send({ serialized, deserialized });
+		res.send({ serialized });
 	} catch (error) {
 		// Log the Error
 		console.error('Auth callback error:', error);

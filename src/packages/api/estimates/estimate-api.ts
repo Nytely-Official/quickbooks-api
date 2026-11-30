@@ -1,3 +1,4 @@
+import { requireSafePathSegment } from '../../../common/path-segment';
 // Imports
 import { ApiClient } from '../api-client';
 import { Environment, Query, QuickbooksError, type Estimate, type EstimateQueryResponse } from '../../../types/types';
@@ -43,7 +44,7 @@ export class EstimateAPI {
 		const token = await this.apiClient.authProvider.getToken();
 
 		// Return the Company Endpoint
-		return `${baseEndpoint}/${token.realmId}`;
+		return `${baseEndpoint}/${requireSafePathSegment(token.realmId)}`;
 	}
 
 	/**
@@ -108,14 +109,8 @@ export class EstimateAPI {
 		// Check if the Auto Check Next Page is Disabled
 		if (!this.apiClient.autoCheckNextPage) return false;
 
-		// Get the Page Number
-		const page = (queryBuilder.searchOptions.page || 1) + 1;
-
-		// Update the Page Number
-		queryBuilder.searchOptions.page = page;
-
-		// Get the URL
-		const url = queryBuilder.build();
+		// Build the next page without changing the caller's search options
+		const url = queryBuilder.buildForNextPage();
 
 		// Run the Request
 		const result = await this.apiClient.runRequest(url, { method: 'GET' }).catch((error) => {

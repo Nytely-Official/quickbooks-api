@@ -2,7 +2,7 @@
 import { InvoiceAPI } from '../invoice-api';
 import type { InvoiceQueryBuilder } from '../invoice-query-builder';
 import { Invoice, type SearchResponse } from '../../../../types/types';
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 
 /**
  * Raw Invoice Query
@@ -21,7 +21,7 @@ export async function rawInvoiceQuery(this: InvoiceAPI, queryBuilder: InvoiceQue
 	const invoices = await this.formatResponse(responseData);
 
 	// Map the Invoices to Classes
-	const mappedInvoices = invoices.map((invoice) => plainToClass(Invoice, invoice));
+	const mappedInvoices = invoices.map((invoice) => toInstance(Invoice, invoice));
 
 	// Setup the Search Response
 	const searchResponse: SearchResponse<Invoice> = {

@@ -1,21 +1,22 @@
 // Import the Query Builder
 import { type CustomerOptions, Customer } from '../../../../types/types';
 import { CustomerAPI } from '../customer-api';
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 
 /**
  * Retrieves a customer by their ID from the Customer API.
  *
  * This asynchronous function constructs a query using the customer ID and optional search
  * configurations to build the request URL. It sends a GET request, formats the response, and
- * returns the first matching customer. If no customer is found, it throws an error.
+ * returns the first matching customer. QuickBooks returns an empty query when the id does not exist,
+ * and this method resolves with `customer: null` in that case. A failed HTTP request still throws.
  *
  * @param id - The unique identifier of the customer.
  * @param options - Optional search configurations to refine the query.
  *
- * @returns A Promise that resolves to the retrieved customer.
+ * @returns A Promise that resolves to the retrieved customer, or null when QuickBooks has no match.
  *
- * @throws {Error} If no customer is found for the provided ID.
+ * @throws {QuickbooksError} When QuickBooks rejects the request.
  */
 export async function getCustomerById(
 	this: CustomerAPI,
@@ -44,7 +45,7 @@ export async function getCustomerById(
 	const customers = await this.formatResponse(responseData);
 
 	// Convert the Customer to a Class
-	const customer = customers[0] ? plainToClass(Customer, customers[0]) : null;
+	const customer = customers[0] ? toInstance(Customer, customers[0]) : null;
 
 	// Check if the Customer is valid and set the API Client
 	if (customer) customer.setApiClient(this.apiClient);

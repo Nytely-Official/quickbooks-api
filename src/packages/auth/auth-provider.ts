@@ -12,18 +12,73 @@ import {
 	type IdToken,
 	type IdTokenClaims,
 	type UserProfile,
+	type ExchangeCodeOptions,
 	QuickbooksError,
 	Environment,
 	APIUrls,
+	IntuitFaultType,
+	type IntuitErrorData,
 } from '../../types/types';
 import { ApiClient } from '../api/api-client';
+import { isSafePathSegment } from '../../common/path-segment';
+
+// Constants
+const CURRENT_SERIALIZATION_HEADER = 'QBOAUTHTOKEN2';
+const LEGACY_SERIALIZATION_HEADER = 'QBOAUTHTOKEN';
+const CURRENT_INITIALIZATION_VECTOR_BYTES = 12;
+const LEGACY_INITIALIZATION_VECTOR_BYTES = 16;
+const SALT_BYTES = 16;
+const CURRENT_KEY_DERIVATION_ITERATIONS = 600_000;
+const LEGACY_KEY_DERIVATION_ITERATIONS = 100_000;
+const MINIMUM_SECRET_KEY_LENGTH = 32;
+const AES_GCM_AUTHENTICATION_TAG_BITS = 128;
+const AES_KEY_LENGTH_BITS = 256;
+const ACCESS_TOKEN_EXPIRY_BUFFER_SECONDS = 300;
+const ID_TOKEN_CLOCK_TOLERANCE_SECONDS = 60;
+const JSON_WEB_KEY_SET_TIMEOUT_MILLISECONDS = 5_000;
+const ID_TOKEN_SIGNING_ALGORITHM = 'RS256';
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const LOCAL_VALIDATION_ERROR: IntuitErrorData = {
+	statusCode: 0,
+	intuitError: [],
+	intuitTID: '0-00000000-000000000000000000000000',
+	type: IntuitFaultType.UnknownFault,
+};
+
+// Intuit JSON Web Key Set
+let intuitJsonWebKeySet: ReturnType<typeof jose.createRemoteJWKSet> | undefined;
+
+/**
+ * Reuses one remote key set so signature checks share the cache and the request timeout.
+ * @returns The Intuit JSON Web Key Set resolver
+ */
+function getIntuitJsonWebKeySet(): ReturnType<typeof jose.createRemoteJWKSet> {
+	// Check if the Intuit JSON Web Key Set is already cached and return it
+	if (intuitJsonWebKeySet) return intuitJsonWebKeySet;
+
+	// Create the Intuit JSON Web Key Set
+	intuitJsonWebKeySet = jose.createRemoteJWKSet(new URL(APIUrls.JWKS), {
+		timeoutDuration: JSON_WEB_KEY_SET_TIMEOUT_MILLISECONDS,
+	});
+
+	// Return the Intuit JSON Web Key Set
+	return intuitJsonWebKeySet;
+}
 
 /**
  * The Auth Provider is responsible for handling the OAuth2 flow for the application.
  * It is responsible for generating the OAuth2 URL and handling the callback.
  */
 export class AuthProvider {
-	public readonly serializationHeader = 'QBOAUTHTOKEN';
+	/**
+	 * The Serialization Header for the Auth Provider
+	 */
+	public readonly serializationHeader = CURRENT_SERIALIZATION_HEADER;
+
+	/**
+	 * The state and nonce from the most recent authorization URL created by this instance.
+	 */
+	private pendingAuthorization: { state: string; nonce?: string } | undefined;
 
 	/**
 	 * The Auth Header for the application
@@ -50,6 +105,15 @@ export class AuthProvider {
 	 * @param environment The environment to use for the application (optional, defaults to Production)
 	 */
 
+	/**
+	 *
+	 * @param clientId The client ID for the application *Required*
+	 * @param clientSecret The client secret for the application *Required*
+	 * @param redirectUri The redirect URI for the application *Required*
+	 * @param scopes The scopes for the application *Required*
+	 * @param token The token for the application (optional)
+	 * @param environment The environment to use for the application (optional, defaults to Production)
+	 */
 	constructor(
 		private readonly clientId: string,
 		private readonly clientSecret: string,
@@ -89,6 +153,9 @@ export class AuthProvider {
 				await ApiClient.getIntuitErrorDetails(null),
 			);
 
+		// Assert the Realm ID
+		this.assertRealmId(this.token.realmId);
+
 		// Check if the Token is Expired and Refresh it if it is
 		if (this.token.accessTokenExpiryDate < new Date() && this.autoRefresh) await this.refresh();
 
@@ -102,8 +169,11 @@ export class AuthProvider {
 	 * @throws {QuickbooksError} If the token is not provided
 	 */
 	public async setToken(newToken: Token | null): Promise<void> {
-		// Check if the Token is not provided and clear the token
+		// Check if the Token is not provided, if so, clear the token and return
 		if (!newToken) return (this.token = undefined);
+
+		// Assert the Realm ID
+		this.assertRealmId(newToken.realmId);
 
 		// Update the Token
 		this.token = newToken;
@@ -132,14 +202,42 @@ export class AuthProvider {
 		authUrl.searchParams.set('response_type', 'code');
 		authUrl.searchParams.set('state', state);
 
+		// Get the issued nonce
+		const issuedNonce = this.isSsoEnabled() ? (nonce ?? crypto.randomUUID()) : undefined;
+
 		// Add nonce for OpenID Connect if SSO is enabled
-		if (this.isSsoEnabled()) {
-			const nonceValue = nonce ?? crypto.randomUUID();
-			authUrl.searchParams.set('nonce', nonceValue);
-		}
+		if (issuedNonce) authUrl.searchParams.set('nonce', issuedNonce);
+
+		// Setup the pending authorization
+		this.pendingAuthorization = { state, nonce: issuedNonce };
 
 		// Return the Auth URL
 		return authUrl;
+	}
+
+	/**
+	 * Compares two secret values without leaking their contents through comparison timing.
+	 * Different lengths return false.
+	 * @param expected - The value this application stored
+	 * @param received - The value returned by the caller
+	 * @returns True when both values are identical
+	 */
+	public static secretsMatch(expected: string, received: string): boolean {
+		// Encode the expected and received values
+		const expectedBytes = new TextEncoder().encode(expected);
+		const receivedBytes = new TextEncoder().encode(received);
+
+		// Check if the expected and received values have different lengths and return false
+		if (expectedBytes.length !== receivedBytes.length) return false;
+
+		// Setup the difference
+		let difference = 0;
+
+		// Loop through the expected and received values and calculate the difference
+		for (let index = 0; index < expectedBytes.length; index += 1) difference |= expectedBytes[index] ^ receivedBytes[index];
+
+		// Return true if the difference is 0
+		return difference === 0;
 	}
 
 	/**
@@ -151,7 +249,32 @@ export class AuthProvider {
 	 * @throws {QuickbooksError} If the token is not provided or the refresh token is expired
 	 * @returns {Promise<Token>} The token
 	 */
-	public async exchangeCode(code: string, realmId: string, nonce?: string, autoFetchUserProfile: boolean = true): Promise<Token> {
+	public async exchangeCode(
+		code: string,
+		realmId: string,
+		nonceOrOptions?: string | ExchangeCodeOptions,
+		autoFetchUserProfile: boolean = true,
+	): Promise<Token> {
+		// Resolve the exchange code options
+		const options = this.resolveExchangeCodeOptions(nonceOrOptions, autoFetchUserProfile);
+
+		// Assert the Realm ID and Authorization State
+		this.assertRealmId(realmId);
+		this.assertAuthorizationState(options.state);
+
+		// Get the issued nonce
+		const issuedNonce = this.pendingAuthorization?.nonce;
+
+		// Check if the issued nonce and options nonce do not match and throw an error
+		if (issuedNonce && options.nonce && !AuthProvider.secretsMatch(issuedNonce, options.nonce))
+			throw new QuickbooksError('OAuth nonce does not match the authorization request', await ApiClient.getIntuitErrorDetails(null));
+
+		// Get the nonce
+		const nonce = options.nonce ?? issuedNonce;
+
+		// Clear the pending authorization
+		this.pendingAuthorization = undefined;
+
 		// Setup the Request Data
 		const requestData = new URLSearchParams({
 			redirect_uri: this.redirectUri,
@@ -194,7 +317,7 @@ export class AuthProvider {
 		this.token = undefined;
 
 		// Parse the token response
-		const token = await this.parseTokenResponse(data, realmId, nonce, autoFetchUserProfile);
+		const token = await this.parseTokenResponse(data, realmId, nonce, options.autoFetchUserProfile ?? true);
 
 		// Update the Token
 		this.token = token;
@@ -358,9 +481,8 @@ export class AuthProvider {
 	 * @returns {string | undefined} The serialized token
 	 */
 	public async serializeToken(secretKey: string): Promise<string | undefined> {
-		// Check if the secret key is weak
-		if (secretKey.length < 32)
-			throw new QuickbooksError('Secret key must be at least 32 characters long', await ApiClient.getIntuitErrorDetails(null));
+		// Assert the secret key
+		await this.assertSecretKey(secretKey);
 
 		// Check if the token is not provided
 		if (!this.token)
@@ -369,36 +491,29 @@ export class AuthProvider {
 				await ApiClient.getIntuitErrorDetails(null),
 			);
 
-		// Generate a Random Salt
-		const salt = crypto.getRandomValues(new Uint8Array(16));
+		// Get the salt and initialization vector
+		const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+		const initializationVector = crypto.getRandomValues(new Uint8Array(CURRENT_INITIALIZATION_VECTOR_BYTES));
 
-		// Generate a Random IV
-		const iv = crypto.getRandomValues(new Uint8Array(16));
-
-		// Encode the Token Data
+		// Encode and derive the key
 		const tokenData = new TextEncoder().encode(JSON.stringify(this.token));
+		const cryptoKey = await this.deriveKey(secretKey, salt, 'encrypt', CURRENT_KEY_DERIVATION_ITERATIONS);
 
-		// Get the Crypto Key
-		const cryptoKey = await this.deriveKey(secretKey, salt, 'encrypt');
-
-		// Encrypt the Token Data with AES-GCM
+		// Encrypt the token
 		const encrypted = await crypto.subtle
-			.encrypt({ name: 'AES-GCM', iv: iv, tagLength: 128 }, cryptoKey, tokenData)
-			.catch(async (error: Error) => {
-				// Throw an Error
-				throw new QuickbooksError(`Token serialization failed: ${error.message}`, await ApiClient.getIntuitErrorDetails(null));
+			.encrypt({ name: 'AES-GCM', iv: initializationVector, tagLength: AES_GCM_AUTHENTICATION_TAG_BITS }, cryptoKey, tokenData)
+			.catch(async () => {
+				throw new QuickbooksError('Token serialization failed', await ApiClient.getIntuitErrorDetails(null));
 			});
 
-		// Setup the Combined Array
-		const combined = new Uint8Array([...iv, ...salt, ...new Uint8Array(encrypted)]);
+		// Combine the initialization vector, salt, and encrypted token
+		const combined = new Uint8Array([...initializationVector, ...salt, ...new Uint8Array(encrypted)]);
 
-		// Convert the Header to a Base64 String
+		// Convert the header and combined array to base64
 		const headerBase64 = Buffer.from(this.serializationHeader).toString('base64');
-
-		// Convert the Combined Array to a Base64 String
 		const combinedBase64 = Buffer.from(combined).toString('base64');
 
-		// Return the Serialized Token
+		// Return the serialized token
 		return `${headerBase64}:${combinedBase64}`;
 	}
 
@@ -409,48 +524,68 @@ export class AuthProvider {
 	 * @throws {QuickbooksError} If the serialized token is not valid or the secret key is not provided
 	 */
 	public async deserializeToken(serialized: string, secretKey: string): Promise<void> {
-		// Check if the Serialized String is not Valid
-		if (!serialized.includes(':')) throw new QuickbooksError('Invalid serialized token', await ApiClient.getIntuitErrorDetails(null));
+		// Assert the secret key
+		await this.assertSecretKey(secretKey);
 
-		// Split the Serialized String
-		const [headerBase64, combinedBase64] = serialized.split(':');
+		// Get the separator index
+		const separatorIndex = serialized.indexOf(':');
 
-		// Check if the header or combined data is not valid
-		if (!headerBase64 || !combinedBase64)
+		// Check if the separator index is invalid and throw an error
+		if (separatorIndex <= 0 || separatorIndex !== serialized.lastIndexOf(':'))
 			throw new QuickbooksError('Invalid serialized token', await ApiClient.getIntuitErrorDetails(null));
 
-		// Convert the Header to a String
-		const headerString = Buffer.from(headerBase64, 'base64').toString('utf-8');
+		// Get the header string and encryption profile
+		const headerString = Buffer.from(serialized.slice(0, separatorIndex), 'base64').toString('utf-8');
+		const encryptionProfile = this.encryptionProfile(headerString);
 
-		// Check if the Header is not Valid
-		if (headerString !== this.serializationHeader)
+		// Check if the encryption profile is invalid and throw an error
+		if (!encryptionProfile) throw new QuickbooksError('Invalid serialized token', await ApiClient.getIntuitErrorDetails(null));
+
+		// Get the combined array
+		const combined = Buffer.from(serialized.slice(separatorIndex + 1), 'base64');
+
+		// Get the salt start and ciphertext start
+		const saltStart = encryptionProfile.initializationVectorBytes;
+		const ciphertextStart = saltStart + SALT_BYTES;
+
+		// Check if the combined array is too short and throw an error
+		if (combined.length <= ciphertextStart)
 			throw new QuickbooksError('Invalid serialized token', await ApiClient.getIntuitErrorDetails(null));
 
-		// Convert combined data from base64
-		const combined = Buffer.from(combinedBase64, 'base64');
+		// Get the initialization vector, salt, and ciphertext
+		const initializationVector = combined.subarray(0, saltStart);
+		const salt = combined.subarray(saltStart, ciphertextStart);
+		const ciphertext = combined.subarray(ciphertextStart);
 
-		// Extract IV (16 bytes), Salt (16 bytes), and ciphertext
-		const iv = combined.subarray(0, 16);
-		const salt = combined.subarray(16, 32);
-		const ciphertext = combined.subarray(32);
+		// Derive the crypto key
+		const cryptoKey = await this.deriveKey(secretKey, salt, 'decrypt', encryptionProfile.iterations);
 
-		// Setup the Crypto Key
-		const cryptoKey = await this.deriveKey(secretKey, salt, 'decrypt');
-
-		// Decrypt the data
-		const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, cryptoKey, ciphertext).catch(async (error: Error) => {
-			// Throw an Error
-			throw new QuickbooksError(`Token deserialization failed: ${error.message}`, await ApiClient.getIntuitErrorDetails(null));
+		// Decrypt the ciphertext
+		const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: initializationVector }, cryptoKey, ciphertext).catch(async () => {
+			throw new QuickbooksError('Invalid serialized token', await ApiClient.getIntuitErrorDetails(null));
 		});
 
 		// Decode the decrypted data
 		const decoded = new TextDecoder().decode(decrypted);
 
-		// Parse the decoded token data
-		const parsed = JSON.parse(decoded) as Token;
+		// Parse the decoded data
+		try {
+			// Parse the decoded data
+			const parsed = JSON.parse(decoded) as Token;
+			const restored = this.restoreTokenTypes(parsed);
 
-		// Update the Token
-		this.token = this.restoreTokenTypes(parsed);
+			// Assert the Realm ID
+			this.assertRealmId(restored.realmId);
+
+			// Update the Token
+			this.token = restored;
+		} catch (error: unknown) {
+			// Check if the error is a QuickbooksError and throw it
+			if (error instanceof QuickbooksError) throw error;
+
+			// Throw an error
+			throw new QuickbooksError('Invalid serialized token', await ApiClient.getIntuitErrorDetails(null));
+		}
 	}
 
 	/**
@@ -482,41 +617,19 @@ export class AuthProvider {
 	 */
 	public async decodeIdToken(idTokenString: string): Promise<IdToken> {
 		try {
-			// Create a remote JWKS set for signature verification
-			const JWKS = jose.createRemoteJWKSet(new URL(APIUrls.JWKS));
-
-			// Verify the JWT signature, issuer, audience, and expiration
-			// This performs cryptographic signature verification using the public keys from Intuit's JWKS endpoint
-			const { payload } = await jose.jwtVerify(idTokenString, JWKS, {
+			// Verify the ID token
+			const { payload } = await jose.jwtVerify(idTokenString, getIntuitJsonWebKeySet(), {
 				issuer: APIUrls.Issuer,
 				audience: this.clientId,
+				algorithms: [ID_TOKEN_SIGNING_ALGORITHM],
+				clockTolerance: ID_TOKEN_CLOCK_TOLERANCE_SECONDS,
 			});
 
-			// Return the verified token with claims
+			// Return the decoded and verified ID token
 			return { raw: idTokenString, claims: payload as IdTokenClaims };
 		} catch (error: unknown) {
-			// Setup the Error Message
-			let errorMessage = 'Failed to decode and verify ID token';
-
-			// Check if the error is an expired token
-			if (error instanceof jose.errors.JWTExpired) errorMessage = 'ID token has expired';
-
-			// Check if the error is an invalid token
-			if (error instanceof jose.errors.JWTInvalid) errorMessage = 'ID token is invalid';
-
-			// Check if the error is a signature verification failed
-			if (error instanceof jose.errors.JWSSignatureVerificationFailed)
-				errorMessage = 'ID token signature verification failed - token may be forged or tampered with';
-
-			// Check if the error is a claim validation failed
-			if (error instanceof jose.errors.JWTClaimValidationFailed)
-				errorMessage = `ID token claim validation failed: ${error.claim} - ${error.reason}`;
-
-			// Check if the error is an unknown error
-			if (error instanceof Error) errorMessage = `Failed to decode and verify ID token: ${error.message}`;
-
-			// Throw the Quickbooks Error
-			throw new QuickbooksError(errorMessage, await ApiClient.getIntuitErrorDetails(null));
+			// Check if the error is a QuickbooksError and throw it
+			throw new QuickbooksError(this.describeIdTokenError(error), await ApiClient.getIntuitErrorDetails(null));
 		}
 	}
 
@@ -532,18 +645,19 @@ export class AuthProvider {
 		// Get the claims from the ID token
 		const claims = idToken.claims;
 
-		// Validate nonce if provided
-		// The nonce is used to prevent replay attacks and must match the one sent in the authorization request
-		if (nonce && claims.nonce !== nonce)
-			throw new QuickbooksError('ID token nonce does not match', await ApiClient.getIntuitErrorDetails(null));
+		// Get the nonce from the claims
+		const tokenNonce = claims.nonce;
 
-		// Validate email verification if email is present
-		// This ensures that if an email claim is present, it has been verified by Intuit
-		if (claims.email && !claims.email_verified)
-			throw new QuickbooksError('Email is not verified', await ApiClient.getIntuitErrorDetails(null));
+		// Intuit omits nonce from the ID token. A missing claim is covered by the signature, so it is not a mismatch.
+		// A claim that is present must still match the value sent in the authorization request.
+		if (nonce && tokenNonce && !AuthProvider.secretsMatch(nonce, tokenNonce))
+			throw new QuickbooksError('ID token nonce does not match', LOCAL_VALIDATION_ERROR);
 
-		// Return true if all additional validations pass
-		// Note: Signature, issuer, audience, and expiration were already verified in decodeIdToken
+		// Validate the email verification
+		if (claims.email && claims.email_verified !== undefined && !this.isEmailVerified(claims.email_verified))
+			throw new QuickbooksError('Email is not verified', LOCAL_VALIDATION_ERROR);
+
+		// Return true if the ID token claims are valid
 		return true;
 	}
 
@@ -633,27 +747,18 @@ export class AuthProvider {
 	 * @param keyUsage The key usage for the derived key
 	 * @returns {Promise<CryptoKey>} The derived key
 	 */
-	private async deriveKey(secretKey: string, salt: Uint8Array, keyUsage: 'encrypt' | 'decrypt'): Promise<CryptoKey> {
-		// Encode the Secret Key
+	private async deriveKey(secretKey: string, salt: Uint8Array, keyUsage: 'encrypt' | 'decrypt', iterations: number): Promise<CryptoKey> {
+		// Encode the secret key
 		const keyBuffer = new TextEncoder().encode(secretKey);
 
-		// Setup the Encryption Algorithm
-		const encryptionAlgorithm: Pbkdf2Params = { name: 'PBKDF2', salt: salt as BufferSource, iterations: 100000, hash: 'SHA-256' };
+		// Setup the encryption algorithm
+		const encryptionAlgorithm: Pbkdf2Params = { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: 'SHA-256' };
 
-		// Setup the Key Material
+		// Import the key material
 		const keyMaterial = await crypto.subtle.importKey('raw', keyBuffer, 'PBKDF2', false, ['deriveKey']);
 
-		// Derive the encryption key
-		const cryptoKey = await crypto.subtle.deriveKey(
-			encryptionAlgorithm,
-			keyMaterial,
-			{ name: 'AES-GCM', length: 256 }, // Fixed algorithm specification
-			false,
-			[keyUsage],
-		);
-
-		// Return the Crypto Key
-		return cryptoKey;
+		// Derive the key
+		return crypto.subtle.deriveKey(encryptionAlgorithm, keyMaterial, { name: 'AES-GCM', length: AES_KEY_LENGTH_BITS }, false, [keyUsage]);
 	}
 
 	/**
@@ -674,7 +779,7 @@ export class AuthProvider {
 		const newRefreshTokenExpiryDate = new Date(Date.now() + response.x_refresh_token_expires_in * 1000);
 
 		// Calculate the Expiry Date for the Access Token with a 5 minute buffer
-		const accessTokenExpiryDate = new Date(Date.now() + (response.expires_in - 300) * 1000);
+		const accessTokenExpiryDate = new Date(Date.now() + (response.expires_in - ACCESS_TOKEN_EXPIRY_BUFFER_SECONDS) * 1000);
 
 		// Parse the Token
 		const parsedToken: Token = {
@@ -690,17 +795,17 @@ export class AuthProvider {
 		if (!response.id_token) return parsedToken;
 
 		/**
-		 * Handle ID Token if present
-		 * The flow after this is only to handle SSO related functionality
-		 * If you want to use the ID token for other purposes, you can decode it using the decodeIdToken method
+		 * Handle ID Token if present.
+		 * When OpenID is requested, a failed signature, issuer, audience, or nonce check rejects the login.
+		 * Accounting-only exchanges still continue without storing an unverified ID token.
 		 */
 
 		// Decode the ID token
-		const idToken = await this.decodeIdToken(response.id_token).catch(async (error: Error) => {
-			// Log a warning
-			console.warn('Failed to decode ID token:', error);
+		const idToken = await this.decodeIdToken(response.id_token).catch((error: unknown) => {
+			// Check if SSO is enabled and throw the error
+			if (this.isSsoEnabled()) throw error;
 
-			// Do not throw an error, we want to continue with the token exchange even if the ID token is not valid
+			// Return null
 			return null;
 		});
 
@@ -708,11 +813,11 @@ export class AuthProvider {
 		if (!idToken) return parsedToken;
 
 		// Validate the ID token
-		const isValid = await this.validateIdToken(idToken, nonce).catch(async (error: Error) => {
-			// Log a warning
-			console.warn('Failed to validate ID token:', error);
+		const isValid = await this.validateIdToken(idToken, nonce).catch((error: unknown) => {
+			// Check if SSO is enabled and throw the error
+			if (this.isSsoEnabled()) throw error;
 
-			// Do not throw an error, we want to continue with the token exchange even if the ID token is not valid
+			// Return false
 			return false;
 		});
 
@@ -732,13 +837,7 @@ export class AuthProvider {
 		this.token = parsedToken;
 
 		// Get the user profile
-		const userProfile = await this.getUserProfile().catch(async (error: Error) => {
-			// Log a warning
-			console.warn('Failed to fetch user profile:', error);
-
-			// Do not throw an error, we want to continue with the token exchange even if the user profile is not available
-			return null;
-		});
+		const userProfile = await this.getUserProfile().catch(() => null);
 
 		// Check if the user profile is not available and return the parsed token
 		if (!userProfile) {
@@ -765,29 +864,159 @@ export class AuthProvider {
 	 * @returns {Token} The restored token
 	 */
 	private restoreTokenTypes(parsedToken: Token): Token {
-		// Create a copy of the parsed token
-		const restored: Token = { ...parsedToken };
-
-		// Convert date strings back to Date objects
-		for (const [key, value] of Object.entries(restored)) {
-			// Handle date fields
-			if (typeof value === 'string' && this.isDateString(value)) restored[key as keyof Token] = new Date(value) as any;
-		}
-
-		// Return the restored token
-		return restored;
+		// Restore the token types
+		return {
+			...parsedToken,
+			accessTokenExpiryDate: this.parseStoredDate(parsedToken.accessTokenExpiryDate),
+			refreshTokenExpiryDate: this.parseStoredDate(parsedToken.refreshTokenExpiryDate),
+		};
 	}
 
 	/**
-	 * Checks if a value is an ISO date string
-	 * @param value The value to check
-	 * @returns {boolean} True if the value is an ISO date string, false otherwise
+	 * Parses a date that was stored with JSON serialization.
+	 * @param value - A Date or an ISO-8601 string
+	 * @returns The date
+	 * @throws {Error} When the value is not an ISO-8601 timestamp
 	 */
-	private isDateString(value: string): boolean {
-		// Check if the value is a valid date string
-		const date = new Date(value);
+	private parseStoredDate(value: Date | string): Date {
+		// Check if the value is a date and not a number and return the value
+		if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+		if (typeof value === 'string' && ISO_DATE_PATTERN.test(value)) return new Date(value);
 
-		// Return true if the value is a valid date string
-		return !isNaN(date.getTime());
+		// Throw an error
+		throw new Error('Stored token date is invalid');
+	}
+
+	/**
+	 * Maps a serialization header to the encryption parameters that wrote it.
+	 * @param header - The decoded serialization header
+	 * @returns The vector length and iteration count, or undefined when the header is unknown
+	 */
+	private encryptionProfile(header: string): { initializationVectorBytes: number; iterations: number } | undefined {
+		// Check if the header is the current serialization header and return the encryption parameters
+		if (header === CURRENT_SERIALIZATION_HEADER) {
+			return {
+				initializationVectorBytes: CURRENT_INITIALIZATION_VECTOR_BYTES,
+				iterations: CURRENT_KEY_DERIVATION_ITERATIONS,
+			};
+		}
+
+		// Check if the header is the legacy serialization header and return the encryption parameters
+		if (header === LEGACY_SERIALIZATION_HEADER) {
+			return {
+				initializationVectorBytes: LEGACY_INITIALIZATION_VECTOR_BYTES,
+				iterations: LEGACY_KEY_DERIVATION_ITERATIONS,
+			};
+		}
+
+		// Return undefined
+		return undefined;
+	}
+
+	/**
+	 * Rejects a realm id that could change the API request path.
+	 * The check is synchronous so setToken still stores a valid token before its first await.
+	 * @param realmId - The company id from the OAuth callback or a stored token
+	 * @throws {QuickbooksError} When the realm id is not a single safe path segment
+	 */
+	private assertRealmId(realmId: string): void {
+		// Check if the realm id is a safe path segment and return
+		if (isSafePathSegment(realmId)) return;
+
+		// Throw an error
+		throw new QuickbooksError('Realm id is not safe to use in a request path', LOCAL_VALIDATION_ERROR);
+	}
+
+	/**
+	 * Rejects a secret that is too short to use as token encryption key material.
+	 * @param secretKey - The caller-supplied secret
+	 * @throws {QuickbooksError} When the secret is shorter than 32 characters
+	 */
+	private async assertSecretKey(secretKey: string): Promise<void> {
+		// Check if the secret key is at least 32 characters long and return
+		if (secretKey.length >= MINIMUM_SECRET_KEY_LENGTH) return;
+
+		// Throw an error
+		throw new QuickbooksError('Secret key must be at least 32 characters long', await ApiClient.getIntuitErrorDetails(null));
+	}
+
+	/**
+	 * Resolves the historical positional arguments and the options object.
+	 * @param nonceOrOptions - A nonce string, or the exchange options
+	 * @param autoFetchUserProfile - The positional profile flag
+	 * @returns The normalized options
+	 */
+	private resolveExchangeCodeOptions(
+		nonceOrOptions: string | ExchangeCodeOptions | undefined,
+		autoFetchUserProfile: boolean,
+	): ExchangeCodeOptions {
+		// Check if the nonce or options is a string and return the normalized options
+		if (typeof nonceOrOptions === 'string') return { nonce: nonceOrOptions, autoFetchUserProfile };
+
+		// Check if the nonce or options is not provided and return the normalized options
+		if (!nonceOrOptions) return { autoFetchUserProfile };
+
+		// Return the normalized options
+		return {
+			state: nonceOrOptions.state,
+			nonce: nonceOrOptions.nonce,
+			autoFetchUserProfile: nonceOrOptions.autoFetchUserProfile ?? autoFetchUserProfile,
+		};
+	}
+
+	/**
+	 * Requires the callback state to match the authorization URL created by this instance.
+	 * Does nothing when this instance did not create an authorization URL.
+	 * @param state - The state returned on the redirect
+	 * @throws {QuickbooksError} When the state is missing or does not match
+	 */
+	private assertAuthorizationState(state: string | undefined): void {
+		// Get the pending state
+		const pendingState = this.pendingAuthorization?.state;
+
+		// Check if the pending state is not provided and return
+		if (!pendingState) return;
+
+		// Check if the state is provided and the pending state matches the state and return
+		if (state && AuthProvider.secretsMatch(pendingState, state)) return;
+
+		// Throw an error
+		throw new QuickbooksError('OAuth state does not match the authorization request', LOCAL_VALIDATION_ERROR);
+	}
+
+	/**
+	 * Accepts Intuit's boolean or string email verification claim.
+	 * @param emailVerified - The email_verified claim
+	 * @returns True when the claim says the email is verified
+	 */
+	private isEmailVerified(emailVerified: boolean | string): boolean {
+		// Check if the email verified is true and return true
+		if (emailVerified === true || emailVerified === 'true') return true;
+
+		// Return false
+		return false;
+	}
+
+	/**
+	 * Describes an ID token verification failure without including the token.
+	 * @param error - The error thrown by jose
+	 * @returns A stable error message
+	 */
+	private describeIdTokenError(error: unknown): string {
+		// Check if the error is a JWTExpired and return the error message
+		if (error instanceof jose.errors.JWTExpired) return 'ID token has expired';
+
+		// Check if the error is a JWSSignatureVerificationFailed and return the error message
+		if (error instanceof jose.errors.JWSSignatureVerificationFailed)
+			return 'ID token signature verification failed - token may be forged or tampered with';
+
+		// Check if the error is a JWTClaimValidationFailed and return the error message
+		if (error instanceof jose.errors.JWTClaimValidationFailed) return `ID token claim validation failed: ${error.claim} - ${error.reason}`;
+
+		// Check if the error is a JWTInvalid and return the error message
+		if (error instanceof jose.errors.JWTInvalid) return 'ID token is invalid';
+
+		// Return the error message
+		return 'Failed to decode and verify ID token';
 	}
 }

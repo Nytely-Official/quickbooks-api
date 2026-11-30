@@ -1,3 +1,5 @@
+import { assignOwnProperties } from '../../common/safe-assign';
+import { requireSafePathSegment } from '../../common/path-segment';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import { ReferenceType, ModificationMetadata, QuickbooksError, LinkedTxn, TxnTaxDetail } from '../types';
@@ -205,7 +207,7 @@ export class Bill {
 		if (!result.bill) throw new QuickbooksError('Bill not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, result.bill);
+		assignOwnProperties(this, result.bill);
 	}
 
 	/**
@@ -242,7 +244,7 @@ export class Bill {
 		const billData = responseData?.Bill?.[0] || responseData?.Bill || responseData;
 
 		// Assign the Properties
-		Object.assign(this, billData);
+		assignOwnProperties(this, billData);
 	}
 
 	/**
@@ -256,7 +258,7 @@ export class Bill {
 
 		// Get the Bill URL and append /pdf
 		const url = await this.apiClient.bills.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/pdf`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/pdf`;
 
 		// Get the Token
 		const token = await this.apiClient.authProvider.getToken();

@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Account, type AccountOptions } from '../../../../types/types';
 import { AccountAPI } from '../account-api';
 
@@ -40,7 +40,7 @@ export async function getAccountById(
 	const accounts = await this.formatResponse(responseData);
 
 	// Convert the Account to a Class
-	const account = accounts[0] ? plainToClass(Account, accounts[0]) : null;
+	const account = accounts[0] ? toInstance(Account, accounts[0]) : null;
 
 	// Check if the Account is valid and set the API Client
 	if (account) account.setApiClient(this.apiClient);

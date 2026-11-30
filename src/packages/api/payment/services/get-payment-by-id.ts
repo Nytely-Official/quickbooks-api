@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Payment, type PaymentOptions } from '../../../../types/types';
 import { PaymentAPI } from '../payment-api';
 
@@ -36,7 +36,7 @@ export async function getPaymentById(
 	const payments = await this.formatResponse(responseData);
 
 	// Convert the Payment to a Class
-	const payment = payments[0] ? plainToClass(Payment, payments[0]) : null;
+	const payment = payments[0] ? toInstance(Payment, payments[0]) : null;
 
 	// Check if the Payment is valid and set the API Client
 	if (payment) payment.setApiClient(this.apiClient);

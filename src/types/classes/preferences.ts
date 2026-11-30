@@ -1,3 +1,4 @@
+import { assignOwnProperties } from '../../common/safe-assign';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import { ModificationMetadata, QuickbooksError } from '../types';
@@ -211,7 +212,7 @@ export class Preferences {
 
 		// Initialize all properties from the data
 		if (preferencesData) {
-			Object.assign(this, preferencesData);
+			assignOwnProperties(this, preferencesData);
 		}
 	}
 
@@ -237,6 +238,6 @@ export class Preferences {
 		}
 
 		// Assign the Properties (Preferences typically returns an array, get the first)
-		Object.assign(this, result.results[0]);
+		assignOwnProperties(this, result.results[0]);
 	}
 }

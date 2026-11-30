@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Customer, type CustomerOptions, type SearchResponse } from '../../../../types/types';
 import { CustomerAPI } from '../customer-api';
 
@@ -39,7 +39,7 @@ export async function getUpdatedCustomers(
 	const customers = await this.formatResponse(responseData);
 
 	// Map the Customers to Classes
-	const mappedCustomers = customers.map((customer) => plainToClass(Customer, customer));
+	const mappedCustomers = customers.map((customer) => toInstance(Customer, customer));
 
 	// Setup the Search Response
 	const searchResponse: SearchResponse<Customer> = {

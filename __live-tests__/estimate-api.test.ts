@@ -100,11 +100,17 @@ describe('Live API: Estimates', async () => {
 		expect(estimateResponse.results.every((estimate: Estimate) => estimate.CustomerRef.value === testCustomerId)).toBe(true);
 	});
 
-	// Test pagination
+	// Test pagination with a page size the company can fill on two pages
 	test('should handle pagination', async () => {
+		// Get all estimates
+		const allEstimates = await apiClient.estimates.getAllEstimates();
+
+		// Assert the Estimates Length
+		expect(allEstimates.results.length).toBeGreaterThan(1);
+
 		// Setup the Estimate Options
-		const estimateOptions1: EstimateOptions = { searchOptions: { maxResults: 10, page: 1 } };
-		const estimateOptions2: EstimateOptions = { searchOptions: { maxResults: 10, page: 2 } };
+		const estimateOptions1: EstimateOptions = { searchOptions: { maxResults: 1, page: 1 } };
+		const estimateOptions2: EstimateOptions = { searchOptions: { maxResults: 1, page: 2 } };
 
 		// Get the Estimates
 		const searchResponse1 = await apiClient.estimates.getAllEstimates(estimateOptions1);
@@ -113,9 +119,11 @@ describe('Live API: Estimates', async () => {
 		// Assert the Estimates
 		expect(searchResponse1.results).toBeInstanceOf(Array);
 		expect(searchResponse2.results).toBeInstanceOf(Array);
-		expect(searchResponse1.results.length).toBeGreaterThan(0);
-		expect(searchResponse2.results.length).toBeGreaterThan(0);
-		expect(searchResponse1.results).not.toEqual(searchResponse2.results);
+		expect(searchResponse1.results.length).toBe(1);
+		expect(searchResponse2.results.length).toBe(1);
+		expect(searchResponse1.results[0].Id).not.toBe(searchResponse2.results[0].Id);
+		expect(estimateOptions1.searchOptions?.page).toBe(1);
+		expect(estimateOptions2.searchOptions?.page).toBe(2);
 	});
 
 	// Test date range filtering

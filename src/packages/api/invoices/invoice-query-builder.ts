@@ -21,7 +21,7 @@ export class InvoiceQueryBuilder extends BaseQueryBuilder<Invoice> {
 	 * @returns The Query Builder
 	 */
 	public whereDueDate(date: Date): this {
-		this.whereClauses.push(`${InvoiceFilters.DueDate} = '${date.toISOString()}'`);
+		this.whereComparison(InvoiceFilters.DueDate, '=', date.toISOString());
 		return this;
 	}
 
@@ -31,7 +31,7 @@ export class InvoiceQueryBuilder extends BaseQueryBuilder<Invoice> {
 	 * @returns The Query Builder
 	 */
 	public whereCustomerId(customerId: string): this {
-		this.whereClauses.push(`${InvoiceFilters.CustomerRef} = '${customerId}'`);
+		this.whereComparison(InvoiceFilters.CustomerRef, '=', customerId);
 		return this;
 	}
 
@@ -45,7 +45,7 @@ export class InvoiceQueryBuilder extends BaseQueryBuilder<Invoice> {
 		const operator = status === 'paid' ? '=' : '>';
 
 		// Add the Where Clause
-		this.whereClauses.push(`${InvoiceFilters.Balance} ${operator} '0'`);
+		this.whereComparison(InvoiceFilters.Balance, operator, '0');
 
 		// Return the Query Builder
 		return this;
