@@ -1,3 +1,4 @@
+import { requireSafePathSegment } from '../../../common/path-segment';
 // Imports
 import { ApiClient } from '../api-client';
 import { Environment, Query, QuickbooksError, type CompanyInfo, type CompanyInfoQueryResponse } from '../../../types/types';
@@ -35,7 +36,7 @@ export class CompanyInfoAPI {
 		const token = await this.apiClient.authProvider.getToken();
 
 		// Return the Company Endpoint
-		return `${baseEndpoint}/${token.realmId}`;
+		return `${baseEndpoint}/${requireSafePathSegment(token.realmId)}`;
 	}
 
 	/**

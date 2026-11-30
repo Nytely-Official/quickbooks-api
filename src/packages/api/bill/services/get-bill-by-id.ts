@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Bill } from '../../../../types/types';
 import { BillAPI } from '../bill-api';
 
@@ -29,7 +29,7 @@ export async function getBillById(this: BillAPI, id: string): Promise<{ bill: Bi
 	const bills = await this.formatResponse(responseData);
 
 	// Convert the Bill to a Class
-	const bill = bills[0] ? plainToClass(Bill, bills[0]) : null;
+	const bill = bills[0] ? toInstance(Bill, bills[0]) : null;
 
 	// Check if the Bill is valid and set the API Client
 	if (bill) bill.setApiClient(this.apiClient);

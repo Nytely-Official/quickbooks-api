@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Customer, QuickbooksError, type CustomerOptions, type SearchResponse } from '../../../../types/types';
 import { CustomerAPI } from '../customer-api';
 import { ApiClient } from '../../api-client';
@@ -46,7 +46,7 @@ export async function getCustomersForDateRange(
 	const customers = await this.formatResponse(responseData);
 
 	// Map the Customers to Classes
-	const mappedCustomers = customers.map((customer) => plainToClass(Customer, customer));
+	const mappedCustomers = customers.map((customer) => toInstance(Customer, customer));
 
 	// Setup the Search Response
 	const searchResponse: SearchResponse<Customer> = {

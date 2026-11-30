@@ -58,6 +58,7 @@ export type { ModificationMetadata } from './interfaces/modification-metadata';
 export type { Payment as PaymentInterface } from './interfaces/payment';
 export type { PhysicalAddress } from './interfaces/physical-address';
 export type { EmailAddress } from './interfaces/email-address';
+export type { ExchangeCodeOptions } from './interfaces/exchange-code-options';
 export type { Bill as BillInterface } from './interfaces/bill';
 export type {
 	InvoiceOptions,

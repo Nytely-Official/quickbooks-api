@@ -21,7 +21,7 @@ export class CustomerQueryBuilder extends BaseQueryBuilder<Customer> {
 	 * @returns The Query Builder
 	 */
 	public whereCustomerId(customerId: string): this {
-		this.whereClauses.push(`${CustomerFilters.Id} = '${customerId}'`);
+		this.whereComparison(CustomerFilters.Id, '=', customerId);
 		return this;
 	}
 }

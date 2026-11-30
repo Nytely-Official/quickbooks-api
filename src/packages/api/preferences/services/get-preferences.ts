@@ -1,5 +1,5 @@
 // Imports
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Preferences, type PreferenceOptions, type SearchResponse } from '../../../../types/types';
 import { PreferenceAPI } from '../preference-api';
 
@@ -26,7 +26,7 @@ export async function getPreferences(this: PreferenceAPI, options: PreferenceOpt
 
 	// Convert the Preferences to Classes
 	const preferences = preferencesData.map((pref) => {
-		const prefClass = plainToClass(Preferences, pref);
+		const prefClass = toInstance(Preferences, pref);
 		prefClass.setApiClient(this.apiClient);
 		return prefClass;
 	});

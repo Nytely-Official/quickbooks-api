@@ -1,3 +1,4 @@
+import { assignOwnProperties } from '../../common/safe-assign';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import { ReferenceType, ModificationMetadata, QuickbooksError } from '../types';
@@ -167,7 +168,7 @@ export class Account {
 		if (!result.account) throw new QuickbooksError('Account not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, result.account);
+		assignOwnProperties(this, result.account);
 	}
 
 	/**
@@ -204,7 +205,7 @@ export class Account {
 		const accountData = responseData?.Account?.[0] || responseData?.Account || responseData;
 
 		// Assign the Properties
-		Object.assign(this, accountData);
+		assignOwnProperties(this, accountData);
 	}
 
 	/**

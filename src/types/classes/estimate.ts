@@ -1,3 +1,5 @@
+import { assignOwnProperties } from '../../common/safe-assign';
+import { requireSafePathSegment } from '../../common/path-segment';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import {
@@ -330,7 +332,7 @@ export class Estimate {
 		if (!result.estimate) throw new QuickbooksError('Estimate not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, result.estimate);
+		assignOwnProperties(this, result.estimate);
 	}
 
 	/**
@@ -367,7 +369,7 @@ export class Estimate {
 		const estimateData = responseData?.Estimate?.[0] || responseData?.Estimate || responseData;
 
 		// Assign the Properties
-		Object.assign(this, estimateData);
+		assignOwnProperties(this, estimateData);
 	}
 
 	/**
@@ -380,7 +382,7 @@ export class Estimate {
 
 		// Get the Estimate URL and append /send
 		const url = await this.apiClient.estimates.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/send`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/send`;
 
 		// Setup the Request Data
 		const requestData: RequestInit = {
@@ -395,7 +397,7 @@ export class Estimate {
 		const estimateData = responseData?.Estimate?.[0] || responseData?.Estimate || responseData;
 
 		// Assign the Properties
-		if (estimateData) Object.assign(this, estimateData);
+		if (estimateData) assignOwnProperties(this, estimateData);
 	}
 
 	/**
@@ -409,7 +411,7 @@ export class Estimate {
 
 		// Get the Estimate URL and append /pdf
 		const url = await this.apiClient.estimates.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/pdf`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/pdf`;
 
 		// Get the Token
 		const token = await this.apiClient.authProvider.getToken();

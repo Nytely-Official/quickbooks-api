@@ -21,7 +21,7 @@ export class PaymentQueryBuilder extends BaseQueryBuilder<Payment> {
 	 * @returns The Query Builder
 	 */
 	public whereDueDate(date: Date): this {
-		this.whereClauses.push(`DueDate = '${date.toISOString()}'`);
+		this.whereComparison('DueDate', '=', date.toISOString());
 		return this;
 	}
 
@@ -31,7 +31,7 @@ export class PaymentQueryBuilder extends BaseQueryBuilder<Payment> {
 	 * @returns The Query Builder
 	 */
 	public whereCustomerId(customerId: string): this {
-		this.whereClauses.push(`CustomerRef = '${customerId}'`);
+		this.whereComparison('CustomerRef', '=', customerId);
 		return this;
 	}
 }

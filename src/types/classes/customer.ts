@@ -1,3 +1,4 @@
+import { assignOwnProperties } from '../../common/safe-assign';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import {
@@ -5,6 +6,7 @@ import {
 	EmailAddress,
 	ModificationMetadata,
 	QuickbooksError,
+	PhysicalAddress,
 	ReferenceType,
 	TelephoneNumber,
 	WebsiteAddress,
@@ -230,7 +232,7 @@ export class Customer {
 	 * @description Default billing address
 	 * @remarks Address components handled differently in transactions
 	 */
-	public BillAddr?: string;
+	public BillAddr?: PhysicalAddress;
 
 	/**
 	 * @description Display name (conditionally required)
@@ -313,13 +315,13 @@ export class Customer {
 	 */
 	public async reload() {
 		// Get the Customer by ID
-		const customer = await this.apiClient.customers.getCustomerById(this.Id);
+		const result = await this.apiClient.customers.getCustomerById(this.Id);
 
 		// Check if the Customer was not Found
-		if (!customer) throw new QuickbooksError('Customer not found', await ApiClient.getIntuitErrorDetails(null));
+		if (!result.customer) throw new QuickbooksError('Customer not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, customer);
+		assignOwnProperties(this, result.customer);
 	}
 
 	/**
@@ -356,7 +358,7 @@ export class Customer {
 		const customerData = responseData?.Customer?.[0] || responseData?.Customer || responseData;
 
 		// Assign the Properties
-		Object.assign(this, customerData);
+		assignOwnProperties(this, customerData);
 	}
 
 	/**

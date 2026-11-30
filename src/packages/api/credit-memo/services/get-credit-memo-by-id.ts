@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { CreditMemo, type CreditMemoOptions } from '../../../../types/types';
 import { CreditMemoAPI } from '../credit-memo-api';
 
@@ -36,7 +36,7 @@ export async function getCreditMemoById(
 	const creditmemos = await this.formatResponse(responseData);
 
 	// Convert the CreditMemo to a Class
-	const creditMemo = creditmemos[0] ? plainToClass(CreditMemo, creditmemos[0]) : null;
+	const creditMemo = creditmemos[0] ? toInstance(CreditMemo, creditmemos[0]) : null;
 
 	// Check if the CreditMemo is valid and set the API Client
 	if (creditMemo) creditMemo.setApiClient(this.apiClient);

@@ -1,3 +1,4 @@
+import { assignOwnProperties } from '../../common/safe-assign';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import { QuickbooksError, type ModificationMetadata } from '../types';
@@ -105,7 +106,7 @@ export class RecurringTransaction {
 			throw new QuickbooksError('RecurringTransaction not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, result.recurringTransaction);
+		assignOwnProperties(this, result.recurringTransaction);
 	}
 
 	/**
@@ -142,7 +143,7 @@ export class RecurringTransaction {
 		const data = responseData?.RecurringTransaction?.[0] || responseData?.RecurringTransaction || responseData;
 
 		// Assign the Properties
-		Object.assign(this, data);
+		assignOwnProperties(this, data);
 	}
 
 	/**

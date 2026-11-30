@@ -1,5 +1,5 @@
 // Imports
-import type { Query, Estimate, DeepKeys } from '../../../types/types';
+import type { Query, Estimate } from '../../../types/types';
 import { BaseQueryBuilder } from '../common/base-query-builder';
 
 /**
@@ -21,7 +21,7 @@ export class EstimateQueryBuilder extends BaseQueryBuilder<Estimate> {
 	 * @returns The Query Builder
 	 */
 	public whereCustomerId(customerId: string): this {
-		this.whereClauses.push(`CustomerRef = '${customerId}'`);
+		this.whereComparison('CustomerRef', '=', customerId);
 		return this;
 	}
 
@@ -31,8 +31,7 @@ export class EstimateQueryBuilder extends BaseQueryBuilder<Estimate> {
 	 * @returns The Query Builder
 	 */
 	public whereTxnDate(date: Date): this {
-		const whereProperty: DeepKeys<Estimate> = 'TxnDate';
-		this.whereClauses.push(`${whereProperty} = '${date.toISOString()}'`);
+		this.whereComparison('TxnDate', '=', date.toISOString());
 		return this;
 	}
 
@@ -42,8 +41,7 @@ export class EstimateQueryBuilder extends BaseQueryBuilder<Estimate> {
 	 * @returns The Query Builder
 	 */
 	public whereAcceptedDate(date: Date): this {
-		const whereProperty: DeepKeys<Estimate> = 'AcceptedDate';
-		this.whereClauses.push(`${whereProperty} = '${date.toISOString()}'`);
+		this.whereComparison('AcceptedDate', '=', date.toISOString());
 		return this;
 	}
 
@@ -53,8 +51,7 @@ export class EstimateQueryBuilder extends BaseQueryBuilder<Estimate> {
 	 * @returns The Query Builder
 	 */
 	public whereExpirationDate(date: Date): this {
-		const whereProperty: DeepKeys<Estimate> = 'ExpirationDate';
-		this.whereClauses.push(`${whereProperty} = '${date.toISOString()}'`);
+		this.whereComparison('ExpirationDate', '=', date.toISOString());
 		return this;
 	}
 }

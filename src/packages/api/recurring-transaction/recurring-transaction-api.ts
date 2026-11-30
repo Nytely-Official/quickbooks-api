@@ -1,3 +1,4 @@
+import { requireSafePathSegment } from '../../../common/path-segment';
 import { ApiClient } from '../api-client';
 import { Environment, Query, QuickbooksError, type RecurringTransaction, type RecurringTransactionQueryResponse } from '../../../types/types';
 import { RecurringTransactionQueryBuilder } from './recurring-transaction-query-builder';
@@ -38,7 +39,7 @@ export class RecurringTransactionAPI {
 			this.apiClient.environment === Environment.Production ? 'quickbooks.api.intuit.com' : 'sandbox-quickbooks.api.intuit.com';
 
 		// Return the Company Endpoint
-		return `https://${environmentUrl}/v3/company/${token.realmId}`;
+		return `https://${environmentUrl}/v3/company/${requireSafePathSegment(token.realmId)}`;
 	}
 
 	/**
@@ -102,14 +103,8 @@ export class RecurringTransactionAPI {
 		// Check if Auto Check Next Page is Disabled
 		if (!this.apiClient.autoCheckNextPage) return false;
 
-		// Get the Page Number
-		const page = (queryBuilder.searchOptions.page || 1) + 1;
-
-		// Update the Page Number
-		queryBuilder.searchOptions.page = page;
-
-		// Get the URL
-		const url = queryBuilder.build();
+		// Build the next page without changing the caller's search options
+		const url = queryBuilder.buildForNextPage();
 
 		// Run the Request
 		const result = await this.apiClient.runRequest(url, { method: 'GET' }).catch((error) => {
