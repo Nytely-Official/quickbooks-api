@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Invoice, type InvoiceOptions, type SearchResponse } from '../../../../types/types';
 import { InvoiceAPI } from '../invoice-api';
 
@@ -36,7 +36,7 @@ export async function getInvoicesByDueDate(
 	const invoices = await this.formatResponse(responseData);
 
 	// Map the Invoices to Classes
-	const mappedInvoices = invoices.map((invoice) => plainToClass(Invoice, invoice));
+	const mappedInvoices = invoices.map((invoice) => toInstance(Invoice, invoice));
 
 	// Setup the Search Response
 	const searchResponse: SearchResponse<Invoice> = {

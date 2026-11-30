@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.13.0] - 2026-11-30
+
+### Features
+
+- **OAuth state binding:** `generateAuthUrl()` stores the pending `state` and OpenID `nonce` on the same `AuthProvider`. `exchangeCode()`
+  requires that state when this instance created the authorization URL, compares it with `AuthProvider.secretsMatch()`, and clears the
+  pending authorization before the token request.
+- **Authorization code options:** `exchangeCode()` accepts `ExchangeCodeOptions` (`state`, `nonce`, `autoFetchUserProfile`) in addition to
+  the existing string nonce argument.
+- **Constant-time secret comparison:** Added `AuthProvider.secretsMatch()` for comparing OAuth state and nonce values.
+- **ID token verification:** Single sign-on exchanges verify the ID token signature with Intuit's JWKS using RS256, and check issuer,
+  audience, and expiration. A missing `nonce` claim is accepted because Intuit omits it. A nonce claim that does not match the value sent on
+  the authorization request is rejected. An email claim is rejected only when `email_verified` is present and is not true.
+- **Token serialization v2:** New tokens are encrypted as `QBOAUTHTOKEN2` with AES-GCM, a 12-byte IV, a 16-byte salt, and PBKDF2-SHA256 at
+  600,000 iterations. Existing `QBOAUTHTOKEN` payloads still deserialize. Expiry dates are restored only for `accessTokenExpiryDate` and
+  `refreshTokenExpiryDate`.
+
+### Bug Fixes
+
+- **Customer and invoice reload:** `Customer.reload()` and `Invoice.reload()` copy the entity returned by `getCustomerById()` and
+  `getInvoiceById()`, and throw when that entity is missing.
+- **Next-page checks:** Searching for the next page uses a copy of the search options, so the caller's `searchOptions.page` stays on the
+  page they requested.
+- **Unknown customers:** `getCustomerById()` resolves with `customer: null` when QuickBooks returns an empty query. A failed HTTP request
+  still throws `QuickbooksError`.
+
+### Breaking Changes
+
+- **Customer billing address:** `Customer.BillAddr` is `PhysicalAddress` instead of `string`.
+- **Serialization secret:** Creating a new serialized token requires a secret of at least 32 characters. Existing `QBOAUTHTOKEN` payloads
+  still deserialize.
+- **OAuth state:** `exchangeCode()` rejects a missing or different `state` when the same `AuthProvider` called `generateAuthUrl()`.
+- **Query safety:** Query builders escape string literals, URL-encode the query, and reject unsafe field names, sort directions other than
+  `ASC` or `DESC`, pages above 10,000, `maxResults` above 200, and `minorVersion` above 75.
+- **Path safety:** Realm ids and record ids used in request paths must match `[A-Za-z0-9_-]` and be 1–64 characters.
+
+### Changed
+
+- **Response copies:** Entity instances built from API JSON drop `__proto__`, `constructor`, and `prototype` at every level. Property
+  assignment onto an existing entity stays shallow, so records that hold an `ApiClient` do not recurse.
+- **Realm checks:** `setToken()` and `getToken()` reject an unsafe realm id before any token request. `setToken()` still assigns the token
+  synchronously.
+- **Query types:** `DeepKeys` treats optional `Date` fields as leaf keys, so fields such as `DueDate` can be used in query options.
+- **TypeScript:** `tsconfig.json` includes `"types": ["bun"]` so TypeScript 7 resolves Bun globals. The `typescript` peer dependency accepts
+  `^5.0.0` or `^7.0.0`.
+
+### Dependencies
+
+- Updated `jose` from `^6.2.0` to `^6.2.18`
+- Updated `express` from `^5.2.1` to `^5.3.0`
+- Updated `tsc-alias` from `^1.8.16` to `^1.9.12`
+- Updated `typescript` from `^5.9.3` to `^7.0.2`
+- Pinned `@types/bun` to `1.4.5`
+
+### Tests
+
+- Added query-builder tests for escaped quotes, encoded query parameters, rejected sort fields and directions, and next-page URLs that leave
+  the caller's page unchanged.
+- Added auth-provider tests for OAuth state matching, legacy `QBOAUTHTOKEN` decryption, an ID token that omits `nonce`, and an ID token
+  whose nonce does not match.
+- Updated live customer tests so an unknown customer id expects `customer: null` and an empty raw query result.
+- Updated the live estimate pagination test to request one estimate per page and confirm the caller's page numbers stay unchanged.
+
+### Documentation
+
+- Updated the README callback example to store the expected state, compare it with `AuthProvider.secretsMatch()`, and pass
+  `{ state, nonce }` into `exchangeCode()`.
+- Updated `example-usage.ts` for the authorization flow, including separate HttpOnly state and nonce cookies, unwrapping `{ customer }`,
+  `{ invoice }`, and `{ estimate }`, and treating `hasNextPage === true`.
+
 ## [0.12.0] - 2026-03-16
 
 ### Features

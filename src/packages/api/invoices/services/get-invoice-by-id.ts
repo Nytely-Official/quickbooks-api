@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Invoice, InvoiceOptions } from '../../../../types/types';
 import { InvoiceAPI } from '../invoice-api';
 
@@ -39,7 +39,7 @@ export async function getInvoiceById(
 	const invoices = await this.formatResponse(responseData);
 
 	// Convert the Invoice to a Class
-	const invoice = invoices[0] ? plainToClass(Invoice, invoices[0]) : null;
+	const invoice = invoices[0] ? toInstance(Invoice, invoices[0]) : null;
 
 	// Check if the Invoice is valid and set the API Client
 	if (invoice) invoice.setApiClient(this.apiClient);

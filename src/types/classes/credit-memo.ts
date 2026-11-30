@@ -1,3 +1,5 @@
+import { assignOwnProperties } from '../../common/safe-assign';
+import { requireSafePathSegment } from '../../common/path-segment';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import {
@@ -216,7 +218,7 @@ export class CreditMemo {
 		if (!result.creditMemo) throw new QuickbooksError('CreditMemo not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, result.creditMemo);
+		assignOwnProperties(this, result.creditMemo);
 	}
 
 	/**
@@ -253,7 +255,7 @@ export class CreditMemo {
 		const creditMemoData = responseData?.CreditMemo?.[0] || responseData?.CreditMemo || responseData;
 
 		// Assign the Properties
-		Object.assign(this, creditMemoData);
+		assignOwnProperties(this, creditMemoData);
 	}
 
 	/**
@@ -266,7 +268,7 @@ export class CreditMemo {
 
 		// Get the CreditMemo URL and append /send
 		const url = await this.apiClient.creditMemos.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/send`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/send`;
 
 		// Setup the Request Data
 		const requestData: RequestInit = {
@@ -281,7 +283,7 @@ export class CreditMemo {
 		const creditMemoData = responseData?.CreditMemo?.[0] || responseData?.CreditMemo || responseData;
 
 		// Assign the Properties
-		if (creditMemoData) Object.assign(this, creditMemoData);
+		if (creditMemoData) assignOwnProperties(this, creditMemoData);
 	}
 
 	/**
@@ -295,7 +297,7 @@ export class CreditMemo {
 
 		// Get the CreditMemo URL and append /pdf
 		const url = await this.apiClient.creditMemos.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/pdf`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/pdf`;
 
 		// Get the Token
 		const token = await this.apiClient.authProvider.getToken();
@@ -332,7 +334,7 @@ export class CreditMemo {
 
 		// Get the CreditMemo URL and append operation=void
 		const url = await this.apiClient.creditMemos.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}`;
 		url.searchParams.set('operation', 'void');
 
 		// Setup the Request Data
@@ -348,7 +350,7 @@ export class CreditMemo {
 		const creditMemoData = responseData?.CreditMemo?.[0] || responseData?.CreditMemo || responseData;
 
 		// Assign the Properties
-		if (creditMemoData) Object.assign(this, creditMemoData);
+		if (creditMemoData) assignOwnProperties(this, creditMemoData);
 	}
 }
 

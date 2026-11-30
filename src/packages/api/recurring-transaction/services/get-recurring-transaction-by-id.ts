@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { RecurringTransaction } from '../../../../types/types';
 import { RecurringTransactionAPI } from '../recurring-transaction-api';
 
@@ -32,7 +32,7 @@ export async function getRecurringTransactionById(
 	const recurringTransactions = await this.formatResponse(responseData);
 
 	// Convert the RecurringTransaction to a Class
-	const recurringTransaction = recurringTransactions[0] ? plainToClass(RecurringTransaction, recurringTransactions[0]) : null;
+	const recurringTransaction = recurringTransactions[0] ? toInstance(RecurringTransaction, recurringTransactions[0]) : null;
 
 	// Check if the RecurringTransaction is valid and set the API Client
 	if (recurringTransaction) recurringTransaction.setApiClient(this.apiClient);

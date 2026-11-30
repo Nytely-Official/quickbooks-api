@@ -1,5 +1,5 @@
 // Import the Query Builder
-import { plainToClass } from 'class-transformer';
+import { toInstance } from '../../../../common/safe-assign';
 import { Estimate, type EstimateOptions } from '../../../../types/types';
 import { EstimateAPI } from '../estimate-api';
 
@@ -36,7 +36,7 @@ export async function getEstimateById(
 	const estimates = await this.formatResponse(responseData);
 
 	// Convert the Estimate to a Class
-	const estimate = estimates[0] ? plainToClass(Estimate, estimates[0]) : null;
+	const estimate = estimates[0] ? toInstance(Estimate, estimates[0]) : null;
 
 	// Check if the Estimate is valid and set the API Client
 	if (estimate) estimate.setApiClient(this.apiClient);

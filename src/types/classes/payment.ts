@@ -1,3 +1,5 @@
+import { assignOwnProperties } from '../../common/safe-assign';
+import { requireSafePathSegment } from '../../common/path-segment';
 // Import the Types
 import { ApiClient } from '../../packages/api/api-client';
 import { ReferenceType, ModificationMetadata, QuickbooksError, LinkedTxn } from '../types';
@@ -160,7 +162,7 @@ export class Payment {
 		if (!result.payment) throw new QuickbooksError('Payment not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, result.payment);
+		assignOwnProperties(this, result.payment);
 	}
 
 	/**
@@ -197,7 +199,7 @@ export class Payment {
 		const paymentData = responseData?.Payment?.[0] || responseData?.Payment || responseData;
 
 		// Assign the Properties
-		Object.assign(this, paymentData);
+		assignOwnProperties(this, paymentData);
 	}
 
 	/**
@@ -211,7 +213,7 @@ export class Payment {
 
 		// Get the Payment URL and append /pdf
 		const url = await this.apiClient.payments.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/pdf`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/pdf`;
 
 		// Get the Token
 		const token = await this.apiClient.authProvider.getToken();
@@ -248,7 +250,7 @@ export class Payment {
 
 		// Get the Payment URL and append operation=void
 		const url = await this.apiClient.payments.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}`;
 		url.searchParams.set('operation', 'void');
 
 		// Setup the Request Data
@@ -264,7 +266,7 @@ export class Payment {
 		const paymentData = responseData?.Payment?.[0] || responseData?.Payment || responseData;
 
 		// Assign the Properties
-		if (paymentData) Object.assign(this, paymentData);
+		if (paymentData) assignOwnProperties(this, paymentData);
 	}
 }
 

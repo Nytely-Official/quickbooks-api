@@ -1,3 +1,5 @@
+import { assignOwnProperties } from '../../common/safe-assign';
+import { requireSafePathSegment } from '../../common/path-segment';
 // Imports
 import { ApiClient } from '../../app';
 import {
@@ -330,13 +332,13 @@ export class Invoice {
 	 */
 	public async reload() {
 		// Get the Invoice by ID
-		const invoice = await this.apiClient.invoices.getInvoiceById(this.Id);
+		const result = await this.apiClient.invoices.getInvoiceById(this.Id);
 
 		// Check if the Invoice was not Found
-		if (!invoice) throw new QuickbooksError('Invoice not found', await ApiClient.getIntuitErrorDetails(null));
+		if (!result.invoice) throw new QuickbooksError('Invoice not found', await ApiClient.getIntuitErrorDetails(null));
 
 		// Assign the Properties
-		Object.assign(this, invoice);
+		assignOwnProperties(this, result.invoice);
 	}
 
 	/**
@@ -373,7 +375,7 @@ export class Invoice {
 		const invoiceData = responseData?.Invoice?.[0] || responseData?.Invoice || responseData;
 
 		// Assign the Properties
-		Object.assign(this, invoiceData);
+		assignOwnProperties(this, invoiceData);
 	}
 
 	/**
@@ -386,7 +388,7 @@ export class Invoice {
 
 		// Get the Invoice URL and append /send
 		const url = await this.apiClient.invoices.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/send`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/send`;
 
 		// Setup the Request Data
 		const requestData: RequestInit = {
@@ -401,7 +403,7 @@ export class Invoice {
 		const invoiceData = responseData?.Invoice?.[0] || responseData?.Invoice || responseData;
 
 		// Assign the Properties
-		if (invoiceData) Object.assign(this, invoiceData);
+		if (invoiceData) assignOwnProperties(this, invoiceData);
 	}
 
 	/**
@@ -415,7 +417,7 @@ export class Invoice {
 
 		// Get the Invoice URL and append /pdf
 		const url = await this.apiClient.invoices.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}/pdf`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}/pdf`;
 
 		// Get the Token
 		const token = await this.apiClient.authProvider.getToken();
@@ -452,7 +454,7 @@ export class Invoice {
 
 		// Get the Invoice URL and append operation=void
 		const url = await this.apiClient.invoices.getUrl();
-		url.pathname = `${url.pathname}/${this.Id}`;
+		url.pathname = `${url.pathname}/${requireSafePathSegment(this.Id)}`;
 		url.searchParams.set('operation', 'void');
 
 		// Setup the Request Data
@@ -468,7 +470,7 @@ export class Invoice {
 		const invoiceData = responseData?.Invoice?.[0] || responseData?.Invoice || responseData;
 
 		// Assign the Properties
-		if (invoiceData) Object.assign(this, invoiceData);
+		if (invoiceData) assignOwnProperties(this, invoiceData);
 	}
 }
 

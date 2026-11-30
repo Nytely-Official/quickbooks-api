@@ -2,7 +2,7 @@
 	"name": "quickbooks-api",
 	"author": "JackNytely <jacknytely@gmail.com>",
 	"license": "MIT",
-	"version": "0.12.0",
+	"version": "0.13.0",
 	"description": "A modular TypeScript SDK for seamless integration with Intuit QuickBooks APIs. Provides robust authentication handling and future-ready foundation for accounting, payments, and commerce operations.",
 	"type": "module",
 	"main": "dist/app.js",
@@ -27,18 +27,18 @@
 	},
 	"dependencies": {
 		"class-transformer": "^0.5.1",
-		"jose": "^6.2.0",
+		"jose": "^6.2.18",
 		"tiny-emitter": "^2.1.0"
 	},
 	"devDependencies": {
-		"@types/bun": "latest",
+		"@types/bun": "1.4.5",
 		"@types/express": "^5.0.6",
-		"express": "^5.2.1",
-		"tsc-alias": "^1.8.16",
-		"typescript": "^5.9.3"
+		"express": "^5.3.0",
+		"tsc-alias": "^1.9.12",
+		"typescript": "^7.0.2"
 	},
 	"peerDependencies": {
-		"typescript": "^5.0.0"
+		"typescript": "^5.0.0 || ^7.0.0"
 	},
 	"publishConfig": {
 		"access": "public",
