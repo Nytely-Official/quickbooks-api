@@ -6,6 +6,7 @@ export interface Payment {
 	TxnDate: string;
 	TotalAmt: number;
 	ProjectRef: DepositToAccountRef;
+	DepartmentRef?: DepositToAccountRef;
 	ProcessPayment: boolean;
 	sparse: boolean;
 	Line: Line[];
