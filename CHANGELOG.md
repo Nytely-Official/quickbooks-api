@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.13.1] - 2026-12-14
+
+### Features
+
+- **Payment location:** Added optional `DepartmentRef` to the `Payment` class and interface.
+
 ## [0.13.0] - 2026-11-30
 
 ### Features
