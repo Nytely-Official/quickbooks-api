@@ -114,6 +114,11 @@ export class Payment {
 	public ProjectRef?: ReferenceType;
 
 	/**
+	 * @description Location of the transaction, as defined using location tracking in QuickBooks Online
+	 */
+	public DepartmentRef?: ReferenceType;
+
+	/**
 	 * @description Domain of the data source
 	 */
 	public domain?: string;

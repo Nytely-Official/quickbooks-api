@@ -1,3 +1,5 @@
+import type { ReferenceType } from './reference-type';
+
 export interface Payment {
 	SyncToken: string;
 	domain: string;
@@ -6,6 +8,7 @@ export interface Payment {
 	TxnDate: string;
 	TotalAmt: number;
 	ProjectRef: DepositToAccountRef;
+	DepartmentRef?: ReferenceType;
 	ProcessPayment: boolean;
 	sparse: boolean;
 	Line: Line[];
